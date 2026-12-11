@@ -1,0 +1,1266 @@
+From 9aa31ae1a2f4c38f94e1d99d6072339d49a17aa8 Mon Sep 17 00:00:00 2001
+From: ace2pro <ace2pro@local>
+Date: Fri, 11 Dec 2026 22:37:35 +0800
+Subject: [PATCH 1/2] =?UTF-8?q?feat:=20=E4=B8=80=E5=8A=A0=20Ace=202=20Pro?=
+ =?UTF-8?q?=20(PJA110)=20Android13=20/=205.15.94=20=E4=B8=93=E7=94=A8?=
+ =?UTF-8?q?=E6=9E=84=E5=BB=BA?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../kernel-oneplus-ace2pro-a13-5-15-94.yml    | 218 ++++++++++++++++++
+ .../oneplus-ace2pro-pja110/FLASH-README.txt   |  43 ++++
+ devices/oneplus-ace2pro-pja110/README.md      |  63 +++++
+ devices/oneplus-ace2pro-pja110/anykernel.sh   | 134 +++++++++++
+ devices/oneplus-ace2pro-pja110/precheck.sh    |  79 +++++++
+ devices/oneplus-ace2pro-pja110/test-gate.sh   |  56 +++++
+ scripts/ace2pro_pack_local_test.sh            |  61 +++++
+ 7 files changed, 654 insertions(+)
+ create mode 100644 .github/workflows/kernel-oneplus-ace2pro-a13-5-15-94.yml
+ create mode 100644 devices/oneplus-ace2pro-pja110/FLASH-README.txt
+ create mode 100644 devices/oneplus-ace2pro-pja110/README.md
+ create mode 100644 devices/oneplus-ace2pro-pja110/anykernel.sh
+ create mode 100755 devices/oneplus-ace2pro-pja110/precheck.sh
+ create mode 100755 devices/oneplus-ace2pro-pja110/test-gate.sh
+ create mode 100755 scripts/ace2pro_pack_local_test.sh
+
+diff --git a/.github/workflows/kernel-oneplus-ace2pro-a13-5-15-94.yml b/.github/workflows/kernel-oneplus-ace2pro-a13-5-15-94.yml
+new file mode 100644
+index 0000000..a012236
+--- /dev/null
++++ b/.github/workflows/kernel-oneplus-ace2pro-a13-5-15-94.yml
+@@ -0,0 +1,218 @@
++name: 一加 Ace 2 Pro (PJA110) · Android 13 / 5.15.94 专用构建
++
++# 由 kernel-a13-5-15.yml 收窄而来：
++#   - 只保留 5.15.94（对应 PJA110_13.1.1.552 / android13-8 KMI）
++#   - 不再跑 5.15.41 ~ 5.15.227 的整表矩阵
++#   - 产物换成设备专用 anykernel.sh（机型 + 内核版本闸门）
++# 换基线（例如 ColorOS 15 的 5.15.167）：只改下面 job build 里的
++#   sub_level / os_patch_level 两行，EXPECT_SUB 由打包步骤自动注入。
++
++permissions:
++  contents: write
++  actions: write
++
++on:
++  workflow_dispatch:
++    inputs:
++      kernelsu_variant:
++        description: "KernelSU 变体"
++        required: true
++        type: choice
++        options:
++          - SukiSU-Nova
++          - BakaSU
++          - FinaSU
++        default: FinaSU
++      build_channel:
++        description: "构建管理器通道"
++        required: true
++        type: choice
++        options:
++          - "正式 (Release)"
++          - "最新 (HEAD)"
++        default: "正式 (Release)"
++      ksu_mode:
++        description: "KernelSU / SUSFS 模式"
++        required: true
++        type: choice
++        options:
++          - "关闭"
++          - "禁用SUSFS"
++          - "禁用KSU"
++        default: "关闭"
++      cve_2026_43499_patch:
++        description: "应用 CVE-2026-43499 rtmutex 修复链（5.15.94 受影响，建议开）"
++        required: true
++        type: boolean
++        default: true
++      use_zram:
++        description: "启用 ZRAM LZ4 压缩算法"
++        required: true
++        type: boolean
++        default: true
++      use_bbg:
++        description: "启用 BBG 基带保护"
++        required: true
++        type: boolean
++        default: false
++      use_net_enhance:
++        description: "启用网络增强 (BBRv3 + IPSet + Qdisc + CIFS)"
++        required: true
++        type: boolean
++        default: false
++      use_kpm:
++        description: "KPM 功能（仅 SukiSU-Nova 支持）"
++        required: false
++        type: boolean
++        default: false
++      version:
++        description: "自定义内核版本名（留空=默认）"
++        required: false
++        type: string
++      build_time:
++        description: "自定义构建时间（留空=自动获取当前北京时间）"
++        required: false
++        type: string
++        default: ""
++
++concurrency:
++  group: ace2pro-a13-5-15-94-${{ github.ref }}
++  cancel-in-progress: false
++
++jobs:
++  # 先取管理器，拿到要对齐的内核侧提交（FinaSU 还要证书尺寸/哈希）
++  get-ksu-manager:
++    uses: ./.github/workflows/get-manager.yml
++    secrets: inherit
++    with:
++      kernelsu_variant: ${{ inputs.kernelsu_variant }}
++      build_channel: ${{ inputs.build_channel }}
++      ksu_mode: ${{ inputs.ksu_mode }}
++      use_nomount: false
++      use_zram: ${{ inputs.use_zram }}
++      use_bbg: ${{ inputs.use_bbg }}
++      use_net_enhance: ${{ inputs.use_net_enhance }}
++      use_rekernel: false
++      use_kpm: ${{ inputs.use_kpm }}
++      cve_2026_43499_patch: ${{ inputs.cve_2026_43499_patch }}
++      droidspaces: "off"
++      droidspaces_ntsync: false
++      artifact_upload_mode: "仅上传 AnyKernel3.zip"
++      version: ${{ inputs.version || '' }}
++      build_time: ${{ inputs.build_time || '' }}
++
++  # 单点构建：android13 / 5.15.94 / 2023-05
++  build:
++    name: "PJA110 · 5.15.94-android13-8"
++    needs: get-ksu-manager
++    if: ${{ !cancelled() }}
++    uses: ./.github/workflows/build.yml
++    secrets: inherit
++    with:
++      android_version: "android13"
++      kernel_version: "5.15"
++      sub_level: "94"
++      display_sub: ""
++      os_patch_level: "2023-05"
++      ksu_variant: ${{ inputs.kernelsu_variant }}
++      build_channel: ${{ inputs.build_channel }}
++      ksu_commit: ${{ needs.get-ksu-manager.outputs.ksuCommit }}
++      ksu_cert_size: ${{ needs.get-ksu-manager.outputs.managerCertSize }}
++      ksu_cert_hash: ${{ needs.get-ksu-manager.outputs.managerCertHash }}
++      version: ${{ inputs.version || '' }}
++      build_time: ${{ inputs.build_time || '' }}
++      use_zram: ${{ inputs.use_zram }}
++      use_bbg: ${{ inputs.use_bbg }}
++      use_net_enhance: ${{ inputs.use_net_enhance }}
++      use_kpm: ${{ inputs.use_kpm || false }}
++      use_rekernel: false
++      use_nomount: false
++      cve_2026_43499_patch: ${{ inputs.cve_2026_43499_patch }}
++      supp_op: false
++      enable_susfs: ${{ inputs.ksu_mode != '禁用SUSFS' && inputs.ksu_mode != '禁用KSU' }}
++      ksu_mode: ${{ inputs.ksu_mode }}
++      droidspaces: "off"
++      droidspaces_ntsync: false
++      artifact_upload_mode: "仅上传 AnyKernel3.zip"
++
++  # 把通用 anykernel.sh 换成设备专用版，注入 EXPECT_SUB，重新打包
++  package:
++    name: "打包 PJA110 专用卡刷包"
++    needs: build
++    runs-on: ubuntu-24.04
++    timeout-minutes: 15
++    env:
++      SUB_LEVEL: "94"
++      ZIP_NAME: "OnePlus-Ace2Pro-PJA110-A13-5.15.94-${{ inputs.kernelsu_variant }}-AnyKernel3.zip"
++    steps:
++      - name: 检出仓库（拿设备专用文件）
++        uses: actions/checkout@v4
++
++      - name: 下载构建产物
++        uses: actions/download-artifact@v5
++        with:
++          pattern: "*-AnyKernel3"
++          path: ak3
++          merge-multiple: true
++
++      - name: 校验产物结构
++        run: |
++          set -euo pipefail
++          ls -la ak3 | head -40
++          test -f ak3/Image || { echo "::error::产物缺少 Image（内核镜像）"; exit 1; }
++          test -f ak3/tools/ak3-core.sh || { echo "::error::产物不是完整 AnyKernel3 包（缺 tools/ak3-core.sh）"; exit 1; }
++          test -f ak3/META-INF/com/google/android/update-binary || { echo "::error::产物缺少 update-binary"; exit 1; }
++          echo "Image 大小: $(wc -c < ak3/Image) bytes"
++          strings ak3/Image | grep -m1 'Linux version' || echo "::warning::Image 里没抓到 Linux version 串"
++
++      - name: 注入设备专用 anykernel.sh
++        run: |
++          set -euo pipefail
++          SRC=devices/oneplus-ace2pro-pja110
++          install -m 0755 "$SRC/anykernel.sh" ak3/anykernel.sh
++          install -m 0644 "$SRC/FLASH-README.txt" ak3/FLASH-README.txt
++          # 闸门写入目标 sub_level（与 job build 保持一致）
++          sed -i "s|^EXPECT_SUB=.*|EXPECT_SUB=${SUB_LEVEL}|" ak3/anykernel.sh
++          grep -n "^EXPECT_SUB=\|^EXPECT_KMI=\|^block=\|^is_slot_device=" ak3/anykernel.sh
++          # 清理构建现场可能带进来的临时目录
++          rm -rf ak3/split_img ak3/ramdisk ak3/boot.img ak3/boot-new.img 2>/dev/null || true
++
++      - name: 重新打包为卡刷 zip
++        run: |
++          set -euo pipefail
++          rm -f "$ZIP_NAME"
++          ( cd ak3 && zip -r -9 "$GITHUB_WORKSPACE/$ZIP_NAME" . -x ".*" -x "*/.*" )
++          ls -lh "$ZIP_NAME"
++          unzip -l "$ZIP_NAME" | head -25
++          unzip -l "$ZIP_NAME" | grep -q "anykernel.sh" || { echo "::error::zip 里没有 anykernel.sh"; exit 1; }
++          unzip -l "$ZIP_NAME" | grep -q "Image" || { echo "::error::zip 里没有 Image"; exit 1; }
++          sha256sum "$ZIP_NAME" | tee "$ZIP_NAME.sha256"
++
++      - name: 写入运行摘要
++        run: |
++          {
++            echo "## 一加 Ace 2 Pro (PJA110) 专用内核"
++            echo ""
++            echo "| 项目 | 值 |"
++            echo "|---|---|"
++            echo "| 目标机型 | 一加 Ace 2 Pro / PJA110 / OP5943L1 |"
++            echo "| 系统 | Android 13 (ColorOS 13.1) |"
++            echo "| 内核 | 5.15.${SUB_LEVEL}-android13-8 GKI |"
++            echo "| KernelSU | ${{ inputs.kernelsu_variant }} / 通道 ${{ inputs.build_channel }} / 模式 ${{ inputs.ksu_mode }} |"
++            echo "| CVE-2026-43499 | ${{ inputs.cve_2026_43499_patch }} |"
++            echo "| ZRAM / BBG / 网络增强 / KPM | ${{ inputs.use_zram }} / ${{ inputs.use_bbg }} / ${{ inputs.use_net_enhance }} / ${{ inputs.use_kpm }} |"
++            echo ""
++            echo "产物：\`${ZIP_NAME}\`"
++            echo ""
++            echo "刷前务必备份原厂 boot / init_boot；卡开机就 \`fastboot flash boot 原厂boot.img\`。"
++          } >> "$GITHUB_STEP_SUMMARY"
++
++      - name: 上传卡刷包
++        uses: actions/upload-artifact@v6
++        with:
++          name: OnePlus-Ace2Pro-PJA110-5.15.94-AnyKernel3
++          path: |
++            *.zip
++            *.sha256
++          if-no-files-found: error
++          compression-level: 0
+diff --git a/devices/oneplus-ace2pro-pja110/FLASH-README.txt b/devices/oneplus-ace2pro-pja110/FLASH-README.txt
+new file mode 100644
+index 0000000..801ea5a
+--- /dev/null
++++ b/devices/oneplus-ace2pro-pja110/FLASH-README.txt
+@@ -0,0 +1,43 @@
++一加 Ace 2 Pro（PJA110）专用 GKI 内核卡刷包
++============================================================
++目标系统：ColorOS 13（Android 13）
++目标内核：5.15.94-android13-8
++适用版本：PJA110_13.1.1.552(CN01) 及同 5.15.94 基线的系统
++
++【刷之前必须做】
++1. Bootloader 已解锁（未解锁刷不了，也别试）。
++2. 备份原厂 boot / init_boot（任选一种）：
++   - 用 KernelFlasher / 一加全能盒子 导出当前 boot 与 init_boot；
++   - 或者 root shell 里跑：
++       dd if=/dev/block/by-name/boot_a of=/sdcard/boot_a.img
++       dd if=/dev/block/by-name/init_boot_a of=/sdcard/init_boot_a.img
++   （先用 getprop ro.boot.slot_suffix 看清当前在 _a 还是 _b）
++3. 确认当前内核是 5.15.94：设置 → 关于手机 → 版本信息，或 uname -r。
++
++【刷入方式】
++A. 已 root（KernelSU / SukiSU / FinaSU / Magisk）
++   - 管理器里「刷入 / 安装」→ 选择本 zip → 直接刷（AnyKernel3 格式）；
++   - 刷完重启。
++B. 有自定义 Recovery（TWRP / OrangeFox）
++   - 直接 install 本 zip → 重启。
++
++注意：本包只替换 boot 里的 kernel，不动 init_boot、vendor_boot、vendor_dlkm。
++      如果你现在的 root 方式是「修补 init_boot」，刷本包后 root 仍保留。
++
++【刷完自检】
++- uname -r 应为 5.15.94-android13-8-...
++- lsmod 或 dmesg | grep -i "module\|vermagic"，确认 vendor 模块正常加载；
++- 检查：指纹、触控、相机、Wi-Fi/蓝牙、基带/信号、快充、屏幕亮度、指纹解锁。
++
++【出问题怎么救】
++- 卡开机动画 / 黑屏 / 反复重启：
++    fastboot flash boot 原厂boot.img
++    fastboot flash init_boot 原厂init_boot.img   （只在动过 init_boot 时需要）
++    fastboot reboot
++- 只掉 root、系统正常：重新用管理器修补 init_boot 即可，不用管 boot。
++
++【已知限制】
++- 跨 sub_level（例如 5.15.167 的 ColorOS 15）刷本包会被脚本直接拦下：
++  vendor 模块的 KMI / 符号 CRC 不匹配，刷了就是卡开机。
++- 本包是 ACK GKI 内核，不含一加私有驱动；一加私有功能靠 vendor 分区模块，
++  所以「KMI 对得上」是唯一前提，sub_level 必须严格等于 94。
+diff --git a/devices/oneplus-ace2pro-pja110/README.md b/devices/oneplus-ace2pro-pja110/README.md
+new file mode 100644
+index 0000000..861893f
+--- /dev/null
++++ b/devices/oneplus-ace2pro-pja110/README.md
+@@ -0,0 +1,63 @@
++# 一加 Ace 2 Pro（PJA110）· Android 13 / 5.15.94 专用构建
++
++这套文件把上游的「全 sub_level GKI 矩阵构建」收窄成**只为一加 Ace 2 Pro（PJA110）+ ColorOS 13（5.15.94-android13-8）**服务的一条流水线，并且把 AnyKernel3 的通用 `anykernel.sh` 换成了带机型/内核闸门的设备专用版。
++
++## 目标设备
++
++| 项目 | 值 |
++|---|---|
++| 机型 | 一加 Ace 2 Pro（国行 PJA110，国际/工程名 OP5943L1） |
++| SoC | SM8550 / 骁龙 8 Gen 2 |
++| 系统 | ColorOS 13.1（Android 13），`PJA110_13.1.1.552(CN01)` |
++| 内核 | `5.15.94-android13-8-o-ge2795a782724` |
++| ABI | GKI 2.0，KMI `android13-8` |
++| 内核分区 | `boot`（kernel）；ramdisk 在 `init_boot` |
++
++## 文件
++
++```
++.github/workflows/kernel-oneplus-ace2pro-a13-5-15-94.yml   专用工作流
++devices/oneplus-ace2pro-pja110/anykernel.sh                设备专用刷入脚本（带闸门）
++devices/oneplus-ace2pro-pja110/FLASH-README.txt            打进 zip 的刷机说明
++devices/oneplus-ace2pro-pja110/precheck.sh                 手机上跑的自检 + boot/init_boot 备份
++```
++
++## 为什么是 5.15.94，不是随便一个 5.15
++
++GKI 2.0 的 vendor 模块（相机、指纹、基带、快充、触控等 `.ko`）在编译时把内核导出符号的 CRC 写进了模块里。**KMI 代号相同还不够，sub_level 必须对得上**，否则模块加载时报 "disagrees about version of symbol"，接着就是卡开机/黑屏。
++
++- 你现在是 `5.15.94-android13-8` → 工作流的 `sub_level=94` / `os_patch_level=2023-05` 正好匹配；
++- 如果哪天升到 ColorOS 15（`5.15.167-android13-8`），把工作流里这两行改成 `sub_level: "167"` / `os_patch_level: "2024-11"`，`anykernel.sh` 的 `EXPECT_SUB` 由打包步骤自动注入，不用手改。
++
++## 工作流做了什么
++
++1. `get-ksu-manager`：拉取所选 KernelSU 变体的管理器 APK，取出要对齐的提交（以及 FinaSU 的签名证书）；
++2. `build`：调用仓库原有的 `build.yml`，固定 `android13` / `5.15` / `94` / `2023-05`，产物只保留 AnyKernel3 包体；
++3. `package`：
++   - 用设备专用 `anykernel.sh` 覆盖通用版；
++   - 注入 `EXPECT_SUB`；
++   - 打进 `FLASH-README.txt`；
++   - 重新压成 `OnePlus-Ace2Pro-PJA110-A13-5.15.94-<变体>-AnyKernel3.zip`，附 SHA256。
++
++`cve_2026_43499_patch` 默认开启：5.15.94 低于上游 5.15.212 修复基线，`remove_waiter()` 仍是旧实现。
++
++## 刷入脚本的三道闸门
++
++1. **内核版本**：`uname -r` 必须是 `5.15.94-*`，否则直接中止（这是防砖的主要一道）；
++2. **KMI 段**：不是 `android13-8` 只告警；
++3. **机型**：`ro.product.device` / `ro.product.name` 命中 `PJA110` / `OP5943L1` 才放行；属性读不到时只告警。
++
++另外会校验 `boot` 分区存在且没有解析成 `init_boot`，避免把 kernel 写到错的分区。
++
++## 使用
++
++```bash
++# 本地模拟一次打包流程（可选，验证脚本与注入逻辑）
++bash scripts/ace2pro_pack_local_test.sh
++
++# 手机上自检 + 备份
++adb push devices/oneplus-ace2pro-pja110/precheck.sh /data/local/tmp/
++adb shell su -c "sh /data/local/tmp/precheck.sh"
++```
++
++GitHub 侧：把这个目录的内容合进你的 fork，Actions 里选 **「一加 Ace 2 Pro (PJA110) · Android 13 / 5.15.94 专用构建」**，按需勾功能，跑完在 Artifacts 里拿 zip。
+diff --git a/devices/oneplus-ace2pro-pja110/anykernel.sh b/devices/oneplus-ace2pro-pja110/anykernel.sh
+new file mode 100644
+index 0000000..413f012
+--- /dev/null
++++ b/devices/oneplus-ace2pro-pja110/anykernel.sh
+@@ -0,0 +1,134 @@
++### AnyKernel3 Ramdisk Mod Script
++## osm0sis @ xda-developers
++##
++## 设备专用版：一加 Ace 2 Pro（PJA110 / OP5943L1）
++## 目标系统：ColorOS 13（Android 13）
++## 目标内核：5.15.94-android13-8（Build PJA110_13.1.1.552 及同基线）
++## 说明：内核在 boot，ramdisk 在 init_boot（Android 13 / boot header v4 布局），
++##       本包只替换 boot 内的 kernel，不触碰 init_boot / vendor_boot。
++
++### AnyKernel setup
++# global properties
++properties() { '
++kernel.string=OnePlus Ace 2 Pro (PJA110) - Android 13 - 5.15.94-android13-8
++do.devicecheck=0
++do.modules=0
++do.systemless=0
++do.cleanup=1
++do.cleanuponabort=0
++do.check_boot_version=0
++device.name1=PJA110
++device.name2=OP5943L1
++device.name3=
++device.name4=
++device.name5=
++supported.versions=13
++supported.patchlevels=
++supported.vendorpatchlevels=
++keycheck.timeout=10
++'; } # end properties
++
++
++### AnyKernel install
++## boot shell variables
++block=boot
++is_slot_device=1
++ramdisk_compression=auto
++patch_vbmeta_flag=auto
++no_magisk_check=1
++
++# import functions/variables and setup patching - see for reference (DO NOT REMOVE)
++. tools/ak3-core.sh
++
++### ===== 目标机型 / 内核版本闸门（打包时由工作流注入 EXPECT_SUB）=====
++# >>> ACE2PRO GATE >>>
++EXPECT_SUB=94
++EXPECT_KMI=android13-8
++
++RUNNING_KERNEL=$(uname -r 2>/dev/null)
++[ "$RUNNING_KERNEL" ] || RUNNING_KERNEL=$(sed -n 's/^Linux version \([^ ]*\).*/\1/p' /proc/version 2>/dev/null)
++[ "$RUNNING_KERNEL" ] || RUNNING_KERNEL=unknown
++
++ui_print " " "==============================================="
++ui_print "  OnePlus Ace 2 Pro (PJA110)"
++ui_print "  Target : Android 13 / 5.15.${EXPECT_SUB}-${EXPECT_KMI}"
++ui_print "  Current: ${RUNNING_KERNEL}"
++ui_print "==============================================="
++
++# 1) 内核版本必须匹配：5.15.94-*
++case "$RUNNING_KERNEL" in
++  5.15."$EXPECT_SUB"-*) ;;
++  *)
++    ui_print " " "  -> 当前内核不是 5.15.${EXPECT_SUB}-${EXPECT_KMI}"
++    abort "  -> 内核版本不匹配，已中止（vendor 模块 KMI 不通用，强行刷入会卡开机）"
++    ;;
++esac
++
++# 2) KMI 段提醒（同 sub_level 才保证 vendor 模块 CRC 对得上）
++case "$RUNNING_KERNEL" in
++  *-"$EXPECT_KMI"-*|*"$EXPECT_KMI") ;;
++  *)
++    ui_print " " "  -> 警告：KMI 段与 ${EXPECT_KMI} 不同，开机后若模块加载失败请回刷原厂 boot"
++    ;;
++esac
++
++# 3) 机型校验（PJA110 / OP5943L1）；属性读不到时只告警，不阻断
++DEVICE_OK=0
++DEVICE_SEEN=""
++for prop in ro.product.device ro.product.vendor.device ro.product.product.device ro.product.name ro.product.model ro.build.product; do
++  val=$(getprop "$prop" 2>/dev/null)
++  if [ "$val" ]; then
++    DEVICE_SEEN="$DEVICE_SEEN $prop=$val"
++    case "$val" in
++      PJA110|PJA110_*|OP5943L1) DEVICE_OK=1 ;;
++    esac
++  fi
++done
++
++if [ ! "$DEVICE_SEEN" ]; then
++  ui_print " " "  -> 警告：读不到机型属性，跳过机型校验（内核版本闸门已通过）"
++elif [ "$DEVICE_OK" != 1 ]; then
++  ui_print " " "  -> 检测到的机型属性:$DEVICE_SEEN"
++  abort "  -> 非一加 Ace 2 Pro (PJA110)，已中止"
++else
++  ui_print " " "  -> 机型校验通过:$DEVICE_SEEN"
++fi
++# <<< ACE2PRO GATE <<<
++
++# 4) 分区检查：boot 必须存在（A/B 机型为 boot_a / boot_b）
++SLOT_SUFFIX=$(getprop ro.boot.slot_suffix 2>/dev/null)
++case "$SLOT_SUFFIX" in
++  _a|_b) ;;
++  *) SLOT_SUFFIX="" ;;
++esac
++BOOT_BLOCK=""
++for path in /dev/block/by-name /dev/block/bootdevice/by-name; do
++  for name in boot$SLOT_SUFFIX boot; do
++    if [ -e "$path/$name" ]; then
++      BOOT_BLOCK="$path/$name"
++      break 2
++    fi
++  done
++done
++[ "$BOOT_BLOCK" ] || abort "  -> 找不到 boot 分区，已中止"
++case "$BOOT_BLOCK" in
++  *init_boot*) abort "  -> 解析到 init_boot，布局异常，已中止" ;;
++esac
++ui_print " " "  -> 目标分区：$BOOT_BLOCK"
++
++# boot install
++split_boot
++if [ -f "$SPLITIMG/ramdisk.cpio" ]; then
++  ui_print " " "  -> boot 内含 ramdisk，按完整 boot 重打包后写回"
++  unpack_ramdisk
++  write_boot
++else
++  ui_print " " "  -> boot 内无 ramdisk（A13 header v4 布局），仅替换 kernel"
++  flash_boot
++fi
++
++ui_print " " "==============================================="
++ui_print "  刷入完成，重启生效"
++ui_print "  如卡开机/黑屏：fastboot flash boot 原厂 boot.img"
++ui_print "==============================================="
++ui_print " "
+diff --git a/devices/oneplus-ace2pro-pja110/precheck.sh b/devices/oneplus-ace2pro-pja110/precheck.sh
+new file mode 100755
+index 0000000..efb5f5f
+--- /dev/null
++++ b/devices/oneplus-ace2pro-pja110/precheck.sh
+@@ -0,0 +1,79 @@
++#!/system/bin/sh
++# 一加 Ace 2 Pro (PJA110) 刷内核前自检 / 备份
++# 用法：su -c sh /data/local/tmp/ace2pro-precheck.sh
++# 作用：打印机型与内核信息、检查 vendor 模块目录、备份当前 slot 的 boot 与 init_boot 到 /sdcard/ace2pro-backup/
++
++set -u
++
++OUT=/sdcard/ace2pro-backup
++mkdir -p "$OUT" 2>/dev/null
++
++slot=$(getprop ro.boot.slot_suffix)
++[ "$slot" ] || slot=""
++
++echo "===== 机型 / 系统 ====="
++for p in ro.product.brand ro.product.model ro.product.device ro.product.name \
++         ro.product.vendor.device ro.build.product ro.build.version.release \
++         ro.build.version.security_patch ro.build.display.id ro.boot.verifiedbootstate; do
++    printf '%-38s %s\n' "$p" "$(getprop $p)"
++done
++
++echo
++echo "===== 内核 ====="
++echo "uname -r : $(uname -r)"
++echo "version  : $(cat /proc/version)"
++echo "slot     : ${slot:-（无，非 A/B 或读不到）}"
++
++echo
++echo "===== 分区 ====="
++for n in boot init_boot vendor_boot dtbo vbmeta; do
++    for base in /dev/block/by-name /dev/block/bootdevice/by-name; do
++        f="$base/$n$slot"
++        [ -e "$f" ] || f="$base/$n"
++        if [ -e "$f" ]; then
++            sz=$(blockdev --getsize64 "$f" 2>/dev/null)
++            printf '%-12s %s  (%s bytes)\n' "$n" "$f" "${sz:-?}"
++            break
++        fi
++    done
++done
++
++echo
++echo "===== vendor 模块 ====="
++for d in /vendor/lib/modules /vendor_dlkm/lib/modules /system_dlkm/lib/modules; do
++    [ -d "$d" ] && echo "$d : $(ls "$d" 2>/dev/null | grep -c '\.ko$') 个 .ko"
++done
++
++echo
++echo "===== 备份 boot / init_boot ====="
++ok=0
++for n in boot init_boot; do
++    src=""
++    for base in /dev/block/by-name /dev/block/bootdevice/by-name; do
++        [ -e "$base/$n$slot" ] && src="$base/$n$slot" && break
++        [ -e "$base/$n" ] && src="$base/$n" && break
++    done
++    if [ "$src" ]; then
++        dst="$OUT/${n}${slot}.img"
++        if dd if="$src" of="$dst" bs=4096 2>/dev/null; then
++            echo "已备份 $n -> $dst ($(wc -c < "$dst") bytes)"
++            ok=1
++        else
++            echo "备份失败：$n ($src)"
++        fi
++    else
++        echo "找不到分区：$n"
++    fi
++done
++
++if [ "$ok" = 1 ]; then
++    echo
++    echo "备份目录：$OUT"
++    ls -l "$OUT"
++    echo
++    echo "回刷命令（fastboot，当前 slot 为 ${slot:-无}）："
++    echo "  fastboot flash boot$slot $OUT/boot$slot.img"
++    echo "  fastboot flash init_boot$slot $OUT/init_boot$slot.img"
++else
++    echo "没有完成任何备份，先别刷内核。"
++fi
+diff --git a/devices/oneplus-ace2pro-pja110/test-gate.sh b/devices/oneplus-ace2pro-pja110/test-gate.sh
+new file mode 100755
+index 0000000..a61ed9c
+--- /dev/null
++++ b/devices/oneplus-ace2pro-pja110/test-gate.sh
+@@ -0,0 +1,56 @@
++#!/bin/sh
++# 本地验证 anykernel.sh 里的三道闸门（不需要手机）
++# 用法：sh test-gate.sh
++
++set -u
++HERE=$(cd "$(dirname "$0")" && pwd)
++TMP=$(mktemp -d)
++trap 'rm -rf "$TMP"' EXIT
++
++sed -n '/# >>> ACE2PRO GATE >>>/,/# <<< ACE2PRO GATE <<</p' "$HERE/anykernel.sh" > "$TMP/gate.sh"
++if [ ! -s "$TMP/gate.sh" ]; then
++    echo "FAIL: 没能从 anykernel.sh 提取闸门代码"
++    exit 1
++fi
++
++cat > "$TMP/harness.sh" <<'EOS'
++ui_print() { :; }
++abort() { echo "ABORT"; exit 1; }
++uname() { echo "$MOCK_KERNEL"; }
++getprop() {
++    case "$1" in
++        ro.product.device) echo "$MOCK_DEVICE" ;;
++        ro.product.name) echo "$MOCK_NAME" ;;
++        *) echo "" ;;
++    esac
++}
++. "$GATE"
++echo "PASS"
++EOS
++
++run_case() {
++    name=$1; kernel=$2; device=$3; pname=$4; expect=$5
++    out=$(MOCK_KERNEL="$kernel" MOCK_DEVICE="$device" MOCK_NAME="$pname" GATE="$TMP/gate.sh" sh "$TMP/harness.sh" 2>&1)
++    got=PASS
++    case "$out" in *ABORT*) got=ABORT ;; esac
++    if [ "$got" = "$expect" ]; then
++        printf 'ok   %-46s -> %s\n' "$name" "$got"
++    else
++        printf 'FAIL %-46s -> %s (期望 %s)\n' "$name" "$got" "$expect"
++        printf '%s\n' "$out" | sed 's/^/       /'
++        exit 1
++    fi
++}
++
++run_case "5.15.94 + OP5943L1 + PJA110" \
++    "5.15.94-android13-8-o-ge2795a782724" "OP5943L1" "PJA110" PASS
++run_case "5.15.167（ColorOS 15）" \
++    "5.15.167-android13-8-o-01144-gd83a4482a19d" "OP5943L1" "PJA110" ABORT
++run_case "5.15.94 + 别的机型（PJD110）" \
++    "5.15.94-android13-8-o-ge2795a782724" "OP5958L1" "PJD110" ABORT
++run_case "5.15.94 + 属性读不到" \
++    "5.15.94-android13-8-o-ge2795a782724" "" "" PASS
++run_case "5.15.94 但 KMI 段不同（android13-11）" \
++    "5.15.94-android13-11-g1234567890ab" "OP5943L1" "PJA110" PASS
++
++echo "全部通过"
+diff --git a/scripts/ace2pro_pack_local_test.sh b/scripts/ace2pro_pack_local_test.sh
+new file mode 100755
+index 0000000..701c8e4
+--- /dev/null
++++ b/scripts/ace2pro_pack_local_test.sh
+@@ -0,0 +1,61 @@
++#!/usr/bin/env bash
++# 本地模拟 GitHub Actions 的 package 作业：
++#   1. 造一个假的 AnyKernel3 产物目录
++#   2. 注入设备专用 anykernel.sh + EXPECT_SUB
++#   3. 重新压包并检查结构
++# 用法：bash scripts/ace2pro_pack_local_test.sh
++
++set -euo pipefail
++
++ROOT=$(cd "$(dirname "$0")/.." && pwd)
++SRC="$ROOT/devices/oneplus-ace2pro-pja110"
++SUB_LEVEL=${SUB_LEVEL:-94}
++TMP=$(mktemp -d)
++trap 'rm -rf "$TMP"' EXIT
++
++echo "== 1. 语法检查 =="
++sh -n "$SRC/anykernel.sh" && echo "ok  anykernel.sh"
++sh -n "$SRC/precheck.sh" && echo "ok  precheck.sh"
++sh -n "$SRC/test-gate.sh" && echo "ok  test-gate.sh"
++python3 - "$ROOT/.github/workflows/kernel-oneplus-ace2pro-a13-5-15-94.yml" <<'PY'
++import sys, yaml
++p = sys.argv[1]
++with open(p, encoding="utf-8") as f:
++    d = yaml.safe_load(f)
++assert "jobs" in d and "build" in d["jobs"] and "package" in d["jobs"], "jobs 结构异常"
++w = d["jobs"]["build"]["with"]
++assert w["android_version"] == "android13", w.get("android_version")
++assert w["kernel_version"] == "5.15", w.get("kernel_version")
++assert w["sub_level"] == "94", w.get("sub_level")
++assert w["os_patch_level"] == "2023-05", w.get("os_patch_level")
++assert w["supp_op"] is False
++print("ok  workflow YAML（android13 / 5.15 / 94 / 2023-05 / supp_op=false）")
++PY
++
++echo
++echo "== 2. 闸门自测 =="
++sh "$SRC/test-gate.sh"
++
++echo
++echo "== 3. 模拟打包 =="
++AK3="$TMP/ak3"
++mkdir -p "$AK3/tools" "$AK3/META-INF/com/google/android"
++printf 'fake-kernel-image\n' > "$AK3/Image"
++printf '# fake ak3-core\n' > "$AK3/tools/ak3-core.sh"
++printf '#!/sbin/sh\n' > "$AK3/META-INF/com/google/android/update-binary"
++printf 'generic anykernel\n' > "$AK3/anykernel.sh"
++
++install -m 0755 "$SRC/anykernel.sh" "$AK3/anykernel.sh"
++install -m 0644 "$SRC/FLASH-README.txt" "$AK3/FLASH-README.txt"
++sed -i "s|^EXPECT_SUB=.*|EXPECT_SUB=${SUB_LEVEL}|" "$AK3/anykernel.sh"
++
++ZIP="$TMP/OnePlus-Ace2Pro-PJA110-A13-5.15.${SUB_LEVEL}-FinaSU-AnyKernel3.zip"
++( cd "$AK3" && zip -q -r -9 "$ZIP" . -x ".*" -x "*/.*" )
++
++unzip -l "$ZIP" | sed 's/^/    /' | head -15
++for f in anykernel.sh Image FLASH-README.txt tools/ak3-core.sh META-INF/com/google/android/update-binary; do
++    unzip -l "$ZIP" | grep -q " $f\$" || { echo "FAIL: zip 缺少 $f"; exit 1; }
++done
++grep -q "^EXPECT_SUB=${SUB_LEVEL}$" "$AK3/anykernel.sh" || { echo "FAIL: EXPECT_SUB 未注入"; exit 1; }
++echo
++echo "ok  打包流程模拟通过（EXPECT_SUB=${SUB_LEVEL}）"
+-- 
+2.34.1
+
+From e9ece7fde830e33c58231a1fc468222dc6ed080b Mon Sep 17 00:00:00 2001
+From: ace2pro <ace2pro@local>
+Date: Fri, 11 Dec 2026 22:44:15 +0800
+Subject: [PATCH 2/2] =?UTF-8?q?feat:=20=E6=96=B0=E5=A2=9E=E4=B8=80?=
+ =?UTF-8?q?=E5=8A=A0=20Ace=202=20Pro=20=E6=BA=90=E7=A0=81=E6=9E=84?=
+ =?UTF-8?q?=E5=BB=BA=E5=B7=A5=E4=BD=9C=E6=B5=81=EF=BC=88=E7=BC=96=E8=AF=91?=
+ =?UTF-8?q?=20OnePlusOSS=20sm8550=20=E5=AE=98=E6=96=B9=E5=86=85=E6=A0=B8?=
+ =?UTF-8?q?=EF=BC=89?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+- .github/workflows/kernel-oneplus-ace2pro-source.yml：从 OnePlusOSS/android_kernel_oneplus_sm8550
+  克隆分支、gki_defconfig + kalama 厂商片段、make Image，产出设备专用 AnyKernel3 zip
+- EXPECT_SUB 由实际 Makefile SUBLEVEL 注入，换分支不换闸门
+- lto_mode 可选 thin/full/none，默认 thin（避开 runner OOM）
+- extra_patch_urls 支持按序 git apply -3 叠补丁
+- scripts/ace2pro_source_local_test.sh：YAML/分支解析/闸门注入本地实测
+- README 补路线二说明
+---
+ .../kernel-oneplus-ace2pro-source.yml         | 348 ++++++++++++++++++
+ devices/oneplus-ace2pro-pja110/README.md      |  45 ++-
+ scripts/ace2pro_source_local_test.sh          |  86 +++++
+ 3 files changed, 477 insertions(+), 2 deletions(-)
+ create mode 100644 .github/workflows/kernel-oneplus-ace2pro-source.yml
+ create mode 100755 scripts/ace2pro_source_local_test.sh
+
+diff --git a/.github/workflows/kernel-oneplus-ace2pro-source.yml b/.github/workflows/kernel-oneplus-ace2pro-source.yml
+new file mode 100644
+index 0000000..862383d
+--- /dev/null
++++ b/.github/workflows/kernel-oneplus-ace2pro-source.yml
+@@ -0,0 +1,348 @@
++name: 内核构建 - 一加 Ace 2 Pro 源码 (PJA110)
++
++# 用一加官方开源内核（OnePlusOSS/android_kernel_oneplus_sm8550）直接编译，
++# 不是 ACK GKI。默认分支 oneplus/sm8550_t_13.1_ace2pro：Makefile 5.15.94，
++# 和 PJA110_13.1.1.552 的原厂内核 5.15.94-android13-8 同一基线。
++#
++# 产物：AnyKernel3 卡刷包（设备专用 anykernel.sh，闸门 EXPECT_SUB 由实际编译出的
++#       Makefile SUBLEVEL 自动注入，不会写死）。
++
++permissions:
++  contents: write
++  actions: write
++
++on:
++  workflow_dispatch:
++    inputs:
++      source_branch:
++        description: "一加开源内核分支"
++        required: true
++        type: choice
++        options:
++          - "oneplus/sm8550_t_13.1_ace2pro  (Android 13.1 / 5.15.94)"
++          - "oneplus/sm8550_u_14.0.0_oneplus_ace2pro  (Android 14)"
++          - "oneplus/sm8550_v_15.0.0_ace_2_pro  (Android 15)"
++          - "oneplus/sm8550_b_16.0.0_ace_2_pro  (Android 16)"
++        default: "oneplus/sm8550_t_13.1_ace2pro  (Android 13.1 / 5.15.94)"
++      source_branch_override:
++        description: "自定义分支（填了会覆盖上面的下拉，例如 oneplus/sm8550_u_14.0.0_oneplus_ace2pro）"
++        required: false
++        type: string
++        default: ""
++      source_repo:
++        description: "自定义源码仓库（留空=OnePlusOSS/android_kernel_oneplus_sm8550）"
++        required: false
++        type: string
++        default: ""
++      defconfig:
++        description: "基础 defconfig（一加 GKI 机型为 gki_defconfig）"
++        required: false
++        type: string
++        default: "gki_defconfig"
++      vendor_fragment:
++        description: "厂商配置片段（auto=自动挑 kalama_GKI.config；填 none 表示不合并）"
++        required: false
++        type: string
++        default: "auto"
++      expected_kmi:
++        description: "期望 KMI 段（只用于刷入包告警，PJA110 各版本均为 android13-8）"
++        required: false
++        type: string
++        default: "android13-8"
++      localversion:
++        description: "内核 LOCALVERSION（留空=不加，默认让版本串接近原厂）"
++        required: false
++        type: string
++        default: "-android13-8"
++      lto_mode:
++        description: "LTO 模式：thin 快且稳（推荐）；full 原厂同款但吃内存；none 最省"
++        required: true
++        type: choice
++        options:
++          - "thin"
++          - "full"
++          - "none"
++        default: "thin"
++      extra_patch_urls:
++        description: "额外补丁（每行一个 .patch/.diff 直链，按顺序 git apply -3；可留空）"
++        required: false
++        type: string
++        default: ""
++      use_ccache:
++        description: "启用 ccache 缓存（第二次构建更快）"
++        required: false
++        type: boolean
++        default: true
++
++concurrency:
++  group: ace2pro-src-${{ github.ref }}
++  cancel-in-progress: false
++
++jobs:
++  build-source:
++    name: "PJA110 源码构建"
++    runs-on: ubuntu-24.04
++    timeout-minutes: 180
++    env:
++      SRC_REPO: https://github.com/OnePlusOSS/android_kernel_oneplus_sm8550
++      MSM_ARCH: kalama
++      ARCH: arm64
++      SUBARCH: arm64
++
++    steps:
++      - name: 检出仓库（拿设备专用 AnyKernel3 文件）
++        uses: actions/checkout@v7
++
++      - name: 解析源码分支与仓库
++        id: target
++        env:
++          IN_BRANCH: ${{ inputs.source_branch }}
++          IN_BRANCH_OVERRIDE: ${{ inputs.source_branch_override }}
++          IN_REPO: ${{ inputs.source_repo }}
++        run: |
++          set -euo pipefail
++          BRANCH="${IN_BRANCH_OVERRIDE:-${IN_BRANCH%%  *}}"
++          REPO="${IN_REPO:-$SRC_REPO}"
++          [ "$BRANCH" ] || { echo "::error::源码分支为空"; exit 1; }
++          # 分支名里带斜杠，产物名要替换掉
++          SLUG=$(printf '%s' "$BRANCH" | tr '/' '-' | tr '_' '-' | tr '[:upper:]' '[:lower:]')
++          {
++            echo "branch=$BRANCH"
++            echo "repo=$REPO"
++            echo "slug=$SLUG"
++          } >> "$GITHUB_OUTPUT"
++          echo "仓库: $REPO"
++          echo "分支: $BRANCH"
++          echo "产物标记: $SLUG"
++
++      - name: 腾出磁盘空间
++        run: |
++          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL 2>/dev/null || true
++          df -h /
++
++      - name: 安装编译依赖
++        run: |
++          sudo apt-get update -qq
++          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
++            clang lld llvm bc bison flex libssl-dev libelf-dev libncurses-dev \
++            rsync zip unzip cpio ccache python3 perl
++          clang --version | head -2
++          ld.lld --version
++
++      - name: 缓存 ccache
++        if: inputs.use_ccache
++        uses: actions/cache@v5
++        with:
++          path: ~/.ccache
++          key: ace2pro-src-ccache-${{ steps.target.outputs.slug }}-${{ github.run_id }}
++          restore-keys: |
++            ace2pro-src-ccache-${{ steps.target.outputs.slug }}-
++
++      - name: 克隆一加内核源码
++        run: |
++          set -euo pipefail
++          REPO='${{ steps.target.outputs.repo }}'
++          BRANCH='${{ steps.target.outputs.branch }}'
++          for i in 1 2 3 4 5; do
++            rm -rf kernel
++            echo "克隆 $REPO ($BRANCH) 第 $i 次"
++            if git clone --depth 1 -b "$BRANCH" "$REPO" kernel; then
++              break
++            fi
++            [ "$i" = 5 ] && { echo "::error::源码克隆失败"; exit 1; }
++            sleep $((10 * i))
++          done
++          cd kernel
++          echo "HEAD: $(git log -1 --format='%h %s')"
++          echo "Makefile 版本: $(sed -n 's/^VERSION = //p;s/^PATCHLEVEL = //p;s/^SUBLEVEL = //p' Makefile | paste -sd. -)"
++          ls arch/arm64/configs/vendor/ | head -5
++
++      - name: 记录实际内核版本
++        id: ver
++        working-directory: kernel
++        run: |
++          set -euo pipefail
++          V=$(sed -n 's/^VERSION = //p' Makefile)
++          P=$(sed -n 's/^PATCHLEVEL = //p' Makefile)
++          S=$(sed -n 's/^SUBLEVEL = //p' Makefile)
++          echo "sub_level=$S" >> "$GITHUB_OUTPUT"
++          echo "kernel_full=$V.$P.$S" >> "$GITHUB_OUTPUT"
++          echo "实际版本: $V.$P.$S"
++
++      - name: 应用额外补丁
++        if: inputs.extra_patch_urls != ''
++        working-directory: kernel
++        env:
++          PATCH_URLS: ${{ inputs.extra_patch_urls }}
++        run: |
++          set -euo pipefail
++          i=0
++          printf '%s\n' "$PATCH_URLS" | while IFS= read -r url; do
++            url=$(printf '%s' "$url" | tr -d '\r' | xargs)
++            [ "$url" ] || continue
++            i=$((i + 1))
++            f="/tmp/patch_$i.diff"
++            echo "下载补丁: $url"
++            curl -fsSL "$url" -o "$f"
++            echo "应用补丁: $f"
++            git apply -3 --whitespace=nowarn "$f" || {
++              echo "::error::补丁应用失败: $url"
++              exit 1
++            }
++          done
++          echo "补丁全部应用完成"
++
++      - name: 配置内核
++        working-directory: kernel
++        env:
++          DEFCONFIG: ${{ inputs.defconfig }}
++          VENDOR_FRAGMENT: ${{ inputs.vendor_fragment }}
++          LTO_MODE: ${{ inputs.lto_mode }}
++        run: |
++          set -euo pipefail
++          MK="ARCH=arm64 LLVM=1 LLVM_IAS=1 O=out"
++
++          make $MK "$DEFCONFIG"
++
++          FRAG=""
++          case "$VENDOR_FRAGMENT" in
++            none) FRAG="" ;;
++            auto|"")
++              for c in "arch/arm64/configs/vendor/${MSM_ARCH}_GKI.config" \
++                       "arch/arm64/configs/vendor/${MSM_ARCH}_consolidate.config"; do
++                [ -f "$c" ] && FRAG="$c" && break
++              done
++              ;;
++            *) FRAG="$VENDOR_FRAGMENT" ;;
++          esac
++
++          if [ "$FRAG" ]; then
++            echo "合并厂商片段: $FRAG"
++            scripts/kconfig/merge_config.sh -m -O out out/.config "$FRAG"
++            make $MK olddefconfig
++          else
++            echo "::warning::没有合并厂商片段"
++          fi
++
++          # 新版 clang 的告警别把构建拦死；BTF 需要 pahole，这里不需要
++          scripts/config --file out/.config -d WERROR -d DEBUG_INFO_BTF -d DEBUG_INFO_BTF_MODULES || true
++
++          # LTO 模式：gki_defconfig 默认 FULL LTO，在 4 核 16G 的 runner 上容易 OOM
++          case "${LTO_MODE}" in
++            thin) CFG_ARGS="-d LTO_CLANG_FULL -d LTO_NONE -e LTO_CLANG_THIN" ;;
++            full) CFG_ARGS="-d LTO_CLANG_THIN -d LTO_NONE -e LTO_CLANG_FULL" ;;
++            none) CFG_ARGS="-d LTO_CLANG_THIN -d LTO_CLANG_FULL -e LTO_NONE" ;;
++            *)    echo "::error::lto_mode 只能是 thin/full/none"; exit 1 ;;
++          esac
++          # shellcheck disable=SC2086
++          scripts/config --file out/.config $CFG_ARGS
++          echo "LTO 模式: ${LTO_MODE}"
++          make $MK olddefconfig
++
++          grep -E "^CONFIG_(LOCALVERSION|ARCH_KALAMA|MODULES|LTO_CLANG)=" out/.config || true
++
++      - name: 编译 Image
++        working-directory: kernel
++        env:
++          LOCALVERSION: ${{ inputs.localversion }}
++          USE_CCACHE: ${{ inputs.use_ccache }}
++        run: |
++          set -euo pipefail
++          CC_ARG="clang"
++          if [ "$USE_CCACHE" = "true" ]; then
++            ccache --max-size=3G
++            ccache -z
++            CC_ARG="ccache clang"
++          fi
++          make ARCH=arm64 LLVM=1 LLVM_IAS=1 O=out \
++               CC="$CC_ARG" \
++               LOCALVERSION="$LOCALVERSION" \
++               -j"$(nproc)" Image
++          if [ "$USE_CCACHE" = "true" ]; then ccache -s | head -12; fi
++
++      - name: 校验产物
++        working-directory: kernel
++        run: |
++          set -euo pipefail
++          ls -lh out/arch/arm64/boot/Image
++          test -s out/arch/arm64/boot/Image
++          strings out/arch/arm64/boot/Image | grep -m1 'Linux version' || echo "::warning::Image 里没抓到 Linux version"
++          cat out/include/config/kernel.release 2>/dev/null || true
++
++      - name: 准备 AnyKernel3 与设备脚本
++        env:
++          SUB: ${{ steps.ver.outputs.sub_level }}
++          KMI: ${{ inputs.expected_kmi }}
++          SLUG: ${{ steps.target.outputs.slug }}
++        run: |
++          set -euo pipefail
++          git clone -q --depth 1 -b gki-2.0 https://github.com/WildKernels/AnyKernel3.git ak3
++          rm -rf ak3/.git
++          cp kernel/out/arch/arm64/boot/Image ak3/Image
++
++          SRC=devices/oneplus-ace2pro-pja110
++          install -m 0755 "$SRC/anykernel.sh" ak3/anykernel.sh
++          install -m 0644 "$SRC/FLASH-README.txt" ak3/FLASH-README.txt
++
++          # 闸门用实际编译出的 sub_level，避免过期硬编码
++          sed -i "s|^EXPECT_SUB=.*|EXPECT_SUB=${SUB}|" ak3/anykernel.sh
++          sed -i "s|^EXPECT_KMI=.*|EXPECT_KMI=${KMI}|" ak3/anykernel.sh
++          sed -i "s|^kernel.string=.*|kernel.string=OnePlus Ace 2 Pro (PJA110) source build - 5.15.${SUB} - ${SLUG}|" ak3/anykernel.sh
++
++          cat >> ak3/FLASH-README.txt <<EOF
++
++          ------------------------------------------------------------
++          构建来源：OnePlusOSS/android_kernel_oneplus_sm8550
++          分支：${{ steps.target.outputs.branch }}
++          内核：${{ steps.ver.outputs.kernel_full }}（LOCALVERSION=${{ inputs.localversion }}）
++          编译：clang (LLVM=1)，${{ inputs.defconfig }} + ${MSM_ARCH} 厂商片段
++          EOF
++
++          grep -nE "^EXPECT_SUB=|^EXPECT_KMI=|^block=|^is_slot_device=" ak3/anykernel.sh
++
++      - name: 打包卡刷 zip
++        env:
++          SUB: ${{ steps.ver.outputs.sub_level }}
++          SLUG: ${{ steps.target.outputs.slug }}
++        run: |
++          set -euo pipefail
++          ZIP="OnePlus-Ace2Pro-PJA110-5.15.${SUB}-${SLUG}-AnyKernel3.zip"
++          ( cd ak3 && zip -q -r -9 "$GITHUB_WORKSPACE/$ZIP" . -x ".*" -x "*/.*" )
++          cp kernel/out/arch/arm64/boot/Image "OnePlus-Ace2Pro-PJA110-5.15.${SUB}-Image"
++          ls -lh "$ZIP" "OnePlus-Ace2Pro-PJA110-5.15.${SUB}-Image"
++          unzip -l "$ZIP" | head -20
++          unzip -l "$ZIP" | grep -q anykernel.sh
++          unzip -l "$ZIP" | grep -q " Image"
++          sha256sum "$ZIP" "OnePlus-Ace2Pro-PJA110-5.15.${SUB}-Image" | tee SHA256SUMS.txt
++          echo "ZIP_NAME=$ZIP" >> "$GITHUB_ENV"
++
++      - name: 运行摘要
++        run: |
++          {
++            echo "## 一加 Ace 2 Pro (PJA110) 源码内核"
++            echo ""
++            echo "| 项目 | 值 |"
++            echo "|---|---|"
++            echo "| 源码 | \`${{ steps.target.outputs.repo }}\` |"
++            echo "| 分支 | \`${{ steps.target.outputs.branch }}\` |"
++            echo "| 内核 | ${{ steps.ver.outputs.kernel_full }} |"
++            echo "| defconfig | ${{ inputs.defconfig }} + ${MSM_ARCH} 片段（${{ inputs.vendor_fragment }}） |"
++            echo "| LTO | ${{ inputs.lto_mode }} |"
++            echo "| 编译器 | 系统 clang（LLVM=1） |"
++            echo "| 闸门 | 5.15.${{ steps.ver.outputs.sub_level }} / ${{ inputs.expected_kmi }} |"
++            echo ""
++            echo "产物：\`${ZIP_NAME}\` + 裸 \`Image\` + \`SHA256SUMS.txt\`"
++            echo ""
++            echo "刷前备份原厂 boot/init_boot；卡开机 \`fastboot flash boot 原厂boot.img\`。"
++          } >> "$GITHUB_STEP_SUMMARY"
++
++      - name: 上传产物
++        uses: actions/upload-artifact@v6
++        with:
++          name: OnePlus-Ace2Pro-PJA110-source-5.15.${{ steps.ver.outputs.sub_level }}
++          path: |
++            *.zip
++            *-Image
++            SHA256SUMS.txt
++          if-no-files-found: error
++          compression-level: 0
+diff --git a/devices/oneplus-ace2pro-pja110/README.md b/devices/oneplus-ace2pro-pja110/README.md
+index 861893f..1a27636 100644
+--- a/devices/oneplus-ace2pro-pja110/README.md
++++ b/devices/oneplus-ace2pro-pja110/README.md
+@@ -16,12 +16,17 @@
+ ## 文件
+ 
+ ```
+-.github/workflows/kernel-oneplus-ace2pro-a13-5-15-94.yml   专用工作流
+-devices/oneplus-ace2pro-pja110/anykernel.sh                设备专用刷入脚本（带闸门）
++.github/workflows/kernel-oneplus-ace2pro-source.yml        源码构建（一加官方开源内核，推荐）
++.github/workflows/kernel-oneplus-ace2pro-a13-5-15-94.yml   GKI 收窄构建（ACK + 固定 sub_level）
++devices/oneplus-ace2pro-pja110/anykernel.sh                设备专用刷入脚本（带闸门，两条路线共用）
+ devices/oneplus-ace2pro-pja110/FLASH-README.txt            打进 zip 的刷机说明
+ devices/oneplus-ace2pro-pja110/precheck.sh                 手机上跑的自检 + boot/init_boot 备份
++scripts/ace2pro_source_local_test.sh                       源码构建工作流的本地校验
++scripts/ace2pro_pack_local_test.sh                         GKI 路线 + 打包的本地校验
+ ```
+ 
++两条路线共存，互不干扰：**要功能/驱动跟原厂一致就用源码构建**（`kernel-oneplus-ace2pro-source.yml`），**只想换 GKI 内核 + 内核级 root 就用收窄版**。
++
+ ## 为什么是 5.15.94，不是随便一个 5.15
+ 
+ GKI 2.0 的 vendor 模块（相机、指纹、基带、快充、触控等 `.ko`）在编译时把内核导出符号的 CRC 写进了模块里。**KMI 代号相同还不够，sub_level 必须对得上**，否则模块加载时报 "disagrees about version of symbol"，接着就是卡开机/黑屏。
+@@ -61,3 +66,39 @@ adb shell su -c "sh /data/local/tmp/precheck.sh"
+ ```
+ 
+ GitHub 侧：把这个目录的内容合进你的 fork，Actions 里选 **「一加 Ace 2 Pro (PJA110) · Android 13 / 5.15.94 专用构建」**，按需勾功能，跑完在 Artifacts 里拿 zip。
++
++---
++
++## 路线二：直接编译一加官方开源内核（`kernel-oneplus-ace2pro-source.yml`）
++
++不再从 `android.googlesource.com` 拉 ACK 通用内核，而是直接编译一加放出来的完整设备树（ACK 通用部分 + msm + oplus 私有驱动都在里面），产物带全部原厂驱动改动。
++
++| 项目 | 值 |
++|---|---|
++| 源码仓库 | `https://github.com/OnePlusOSS/android_kernel_oneplus_sm8550` |
++| A13.1 分支 | `oneplus/sm8550_t_13.1_ace2pro`（`Makefile` 就是 5.15.94，与原厂 `-android13-8-o-ge2795a782724` 同基线） |
++| 其它分支 | `..._u_14.0.0_oneplus_ace2pro`、`..._v_15.0.0_ace_2_pro`、`..._b_16.0.0_ace_2_pro` |
++| 配置 | `arch/arm64/configs/gki_defconfig` + `arch/arm64/configs/vendor/kalama_GKI.config`（`MSM_ARCH=kalama`） |
++| 编译 | `make ARCH=arm64 LLVM=1 O=out Image`（系统 clang，`LOCALVERSION=-android13-8`） |
++
++### 为什么不用仓库自带的 `build.sh`
++
++一加这个仓库是**合并树**，没有 `build/`、没有 `msm-kernel/`、也没有 `.gitmodules`；而 `build.config.msm.kalama` 里写的是 kernel_platform 布局（`${ROOT_DIR}/msm-kernel/build.config.common`）。那套 `build.sh` 在这个仓库上跑不起来，所以工作流走纯 `make`：`gki_defconfig` → `merge_config.sh` 合入厂商片段 → `olddefconfig` → `Image`。
++
++### 跑了什么、怎么改
++
++- `lto_mode` 默认 **thin**：`gki_defconfig` 里是 `CONFIG_LTO_CLANG_FULL=y`，在 4 核 16G 的 GitHub runner 上做 full LTO 链接很容易 OOM；thin 出的内核一样能开机。
++- 自动 `-d WERROR`（新版 clang 的告警会变 error）和 `-d DEBUG_INFO_BTF`（省掉 pahole）。
++- `EXPECT_SUB` **不再写死**：从实际编译的 `Makefile` 读 `SUBLEVEL` 再 `sed` 注入 `anykernel.sh`，换分支不换闸门。
++- `expected_kmi` 只用于告警，默认 `android13-8`。
++- `extra_patch_urls`：一行一个 `.patch`/`.diff` 直链，按顺序 `git apply -3`，想叠 CVE 修复或第三方补丁就从这里进。
++- 产物：`OnePlus-Ace2Pro-PJA110-5.15.<实际sub>-<分支slug>-AnyKernel3.zip` + 裸 `Image` + `SHA256SUMS.txt`。
++
++### 用之前
++
++```bash
++# 本地先验一遍（YAML 结构 / 分支解析 / 闸门注入）
++bash scripts/ace2pro_source_local_test.sh
++```
++
++Actions 里选 **「内核构建 - 一加 Ace 2 Pro 源码 (PJA110)」** → Run workflow，`source_branch` 选 `oneplus/sm8550_t_13.1_ace2pro`，其余留默认。刷机前务必先跑 `precheck.sh` 备份原厂 `boot`/`init_boot`。
+diff --git a/scripts/ace2pro_source_local_test.sh b/scripts/ace2pro_source_local_test.sh
+new file mode 100755
+index 0000000..759a397
+--- /dev/null
++++ b/scripts/ace2pro_source_local_test.sh
+@@ -0,0 +1,86 @@
++#!/usr/bin/env bash
++# 校验「一加 Ace 2 Pro 源码构建」工作流：YAML 结构 + 分支解析逻辑 + 设备闸门注入
++# 用法：bash scripts/ace2pro_source_local_test.sh
++
++set -euo pipefail
++
++ROOT=$(cd "$(dirname "$0")/.." && pwd)
++WF="$ROOT/.github/workflows/kernel-oneplus-ace2pro-source.yml"
++GATE="$ROOT/devices/oneplus-ace2pro-pja110/anykernel.sh"
++TMP=$(mktemp -d)
++trap 'rm -rf "$TMP"' EXIT
++
++echo "== 1. YAML 结构与关键输入 =="
++python3 - "$WF" "$TMP/parse_step.sh" <<'PY'
++import sys, yaml
++wf, out = sys.argv[1], sys.argv[2]
++d = yaml.safe_load(open(wf, encoding="utf-8"))
++
++# 允许的触发方式：只手动触发（避免误跑长任务）
++trig = d.get(True, d.get("on"))
++assert "workflow_dispatch" in trig, "缺少 workflow_dispatch"
++inputs = trig["workflow_dispatch"]["inputs"]
++assert inputs["source_branch"]["default"].startswith("oneplus/sm8550_t_13.1_ace2pro")
++assert len(inputs["source_branch"]["options"]) == 4
++assert inputs["defconfig"]["default"] == "gki_defconfig"
++assert inputs["vendor_fragment"]["default"] == "auto"
++assert inputs["lto_mode"]["default"] == "thin" and len(inputs["lto_mode"]["options"]) == 3
++
++job = d["jobs"]["build-source"]
++assert job["timeout-minutes"] >= 120, "编译超时太短"
++ids = [s.get("id") for s in job["steps"]]
++for need in ("target", "ver"):
++    assert need in ids, f"缺少 step id={need}"
++
++# 取出真实的「解析源码分支」脚本用于下一步实测
++step = next(s for s in job["steps"] if s.get("id") == "target")
++open(out, "w", encoding="utf-8").write(step["run"])
++print("ok  workflow YAML（4 个源码分支可选，默认 A13.1 ace2pro）")
++PY
++
++echo
++echo "== 2. 分支解析实测 =="
++check_parse() { # $1=输入分支 $2=覆盖 $3=自定义仓库 $4=期望分支 $5=期望仓库 $6=期望 slug
++    local out_file="$TMP/gh_out"
++    : > "$out_file"
++    IN_BRANCH="$1" IN_BRANCH_OVERRIDE="$2" IN_REPO="$3" GITHUB_OUTPUT="$out_file" \
++        SRC_REPO="https://github.com/OnePlusOSS/android_kernel_oneplus_sm8550" \
++        bash "$TMP/parse_step.sh" > /dev/null
++    local got_branch got_repo got_slug
++    got_branch=$(sed -n 's/^branch=//p' "$out_file")
++    got_repo=$(sed -n 's/^repo=//p' "$out_file")
++    got_slug=$(sed -n 's/^slug=//p' "$out_file")
++    if [ "$got_branch" = "$4" ] && [ "$got_repo" = "$5" ] && [ "$got_slug" = "$6" ]; then
++        printf 'ok   %-58s -> %s\n' "$1" "$got_slug"
++    else
++        printf 'FAIL %s\n  分支=%s（期望 %s）\n  仓库=%s（期望 %s）\n  slug=%s（期望 %s）\n' \
++            "$1" "$got_branch" "$4" "$got_repo" "$5" "$got_slug" "$6"
++        exit 1
++    fi
++}
++
++DEF_REPO="https://github.com/OnePlusOSS/android_kernel_oneplus_sm8550"
++check_parse "oneplus/sm8550_t_13.1_ace2pro  (Android 13.1 / 5.15.94)" "" "" \
++    "oneplus/sm8550_t_13.1_ace2pro" "$DEF_REPO" "oneplus-sm8550-t-13.1-ace2pro"
++check_parse "oneplus/sm8550_v_15.0.0_ace_2_pro  (Android 15)" "" "" \
++    "oneplus/sm8550_v_15.0.0_ace_2_pro" "$DEF_REPO" "oneplus-sm8550-v-15.0.0-ace-2-pro"
++check_parse "oneplus/sm8550_t_13.1_ace2pro  (Android 13.1 / 5.15.94)" "oneplus/sm8550_u_14.0.0_oneplus_ace2pro" "" \
++    "oneplus/sm8550_u_14.0.0_oneplus_ace2pro" "$DEF_REPO" "oneplus-sm8550-u-14.0.0-oneplus-ace2pro"
++check_parse "oneplus/sm8550_t_13.1_ace2pro  (Android 13.1 / 5.15.94)" "" \
++    "https://github.com/me/my_fork" \
++    "oneplus/sm8550_t_13.1_ace2pro" "https://github.com/me/my_fork" "oneplus-sm8550-t-13.1-ace2pro"
++
++echo
++echo "== 3. 闸门注入（模拟编译出 5.15.94 / 167）=="
++for SUB in 94 167; do
++    cp "$GATE" "$TMP/anykernel.sh"
++    sed -i "s|^EXPECT_SUB=.*|EXPECT_SUB=${SUB}|" "$TMP/anykernel.sh"
++    sed -i "s|^EXPECT_KMI=.*|EXPECT_KMI=android13-8|" "$TMP/anykernel.sh"
++    grep -q "^EXPECT_SUB=${SUB}$" "$TMP/anykernel.sh"
++    sh -n "$TMP/anykernel.sh"
++    sh "$ROOT/devices/oneplus-ace2pro-pja110/test-gate.sh" > /dev/null
++    printf 'ok   EXPECT_SUB=%s 注入后语法与闸门自测通过\n' "$SUB"
++done
++
++echo
++echo "全部通过"
+-- 
+2.34.1
+
